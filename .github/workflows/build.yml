@@ -1,3 +1,4 @@
+
 name: Build Android APK
 
 on:
@@ -8,72 +9,85 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - uses: actions/setup-java@v5
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Install system packages
+      - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git zip unzip autoconf libtool pkg-config \
-            zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake \
-            libffi-dev libssl-dev automake
+          sudo apt-get install -y \
+            git zip unzip wget \
+            autoconf libtool pkg-config \
+            zlib1g-dev libncurses5-dev \
+            libncursesw5-dev libtinfo6 \
+            cmake libffi-dev libssl-dev \
+            automake autopoint gettext
 
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip
-          pip install buildozer "cython==0.29.36" virtualenv
+          pip install buildozer
+          pip install "cython==0.29.36" virtualenv
 
-      - name: Write buildozer.spec
+      - name: Create Buildozer configuration
         run: |
           cat > buildozer.spec <<'EOF'
           [app]
+
           title = Python Chess
           package.name = pychess
           package.domain = org.myapps
+
           source.dir = .
-          source.include_exts = py,png
+          source.include_exts = py,png,jpg,jpeg
           version = 1.0
-          requirements = python3,pygame,chess
+
+          requirements = python3,pygame,python-chess
+
           orientation = portrait
           fullscreen = 1
-          icon.filename = %(source.dir)s/icon.png
 
           android.api = 33
           android.minapi = 21
           android.archs = arm64-v8a
           android.accept_sdk_license = True
-          android.skip_update = True
 
           [buildozer]
           log_level = 2
           warn_on_root = 1
           EOF
+
           cat buildozer.spec
 
-      - name: Pre-install stable Android SDK parts
+      - name: Build Android APK
         run: |
-          SDK="$HOME/.buildozer/android/platform/android-sdk"
-          mkdir -p "$SDK"
-          cd "$SDK"
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-6514223_latest.zip
-          unzip -q commandlinetools-linux-6514223_latest.zip
-          yes | tools/bin/sdkmanager --sdk_root="$SDK" --licenses > /dev/null || true
-          tools/bin/sdkmanager --sdk_root="$SDK" "platform-tools" "platforms;android-33" "build-tools;34.0.0"
-
-      - name: Build APK
-        run: buildozer -v android debug
+          set -o pipefail
+          buildozer -v android debug 2>&1 | tee build.log
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: pychess-apk
           path: bin/*.apk
+
+      - name: Upload build logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-build-logs
+          path: build.log
+          if-no-files-found: ignore
