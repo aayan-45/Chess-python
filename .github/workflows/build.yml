@@ -32,6 +32,33 @@ jobs:
           python -m pip install --upgrade pip
           pip install buildozer "cython==0.29.36" virtualenv
 
+      - name: Write buildozer.spec
+        run: |
+          cat > buildozer.spec <<'EOF'
+          [app]
+          title = Python Chess
+          package.name = pychess
+          package.domain = org.myapps
+          source.dir = .
+          source.include_exts = py,png
+          version = 1.0
+          requirements = python3,pygame,chess
+          orientation = portrait
+          fullscreen = 1
+          icon.filename = %(source.dir)s/icon.png
+
+          android.api = 33
+          android.minapi = 21
+          android.archs = arm64-v8a
+          android.accept_sdk_license = True
+          android.skip_update = True
+
+          [buildozer]
+          log_level = 2
+          warn_on_root = 1
+          EOF
+          cat buildozer.spec
+
       - name: Pre-install stable Android SDK parts
         run: |
           SDK="$HOME/.buildozer/android/platform/android-sdk"
