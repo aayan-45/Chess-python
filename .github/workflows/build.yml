@@ -11,20 +11,24 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
+      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. Setup Python
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
+      # 3. Setup Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
+      # 4. Install system dependencies
       - name: Install system dependencies
         run: |
           sudo apt-get update
@@ -36,12 +40,14 @@ jobs:
             cmake libffi-dev libssl-dev \
             automake autopoint gettext
 
+      # 5. Install Buildozer
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip
           pip install buildozer
           pip install "cython==0.29.36" virtualenv
 
+      # 6. Create Buildozer configuration
       - name: Create Buildozer configuration
         run: |
           cat > buildozer.spec <<'EOF'
@@ -64,6 +70,7 @@ jobs:
           android.minapi = 21
           android.archs = arm64-v8a
           android.accept_sdk_license = True
+          android.skip_update = False
 
           [buildozer]
           log_level = 2
@@ -72,11 +79,65 @@ jobs:
 
           cat buildozer.spec
 
+      # 7. Install Android SDK and AIDL
+      - name: Install Android SDK and AIDL
+        run: |
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+
+          mkdir -p "$SDK"
+
+          echo "Installing Android SDK components..."
+
+          # Locate SDK manager
+          SDKMANAGER=$(find "$SDK" -name sdkmanager -type f | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            mkdir -p "$SDK/cmdline-tools"
+
+            cd "$RUNNER_TEMP"
+
+            wget -q \
+              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+              -O commandlinetools.zip
+
+            mkdir -p cmdline-tools
+            unzip -q commandlinetools.zip -d cmdline-tools
+
+            mkdir -p "$SDK/cmdline-tools/latest"
+
+            cp -r cmdline-tools/cmdline-tools/* \
+              "$SDK/cmdline-tools/latest/"
+
+            SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$SDK" \
+            "platform-tools" \
+            "platforms;android-33" \
+            "build-tools;34.0.0"
+
+          # Verify AIDL exists
+          echo "Searching for AIDL..."
+
+          AIDL=$(find "$SDK/build-tools" -name aidl -type f | head -n 1)
+
+          if [ -z "$AIDL" ]; then
+            echo "ERROR: AIDL not found!"
+            exit 1
+          fi
+
+          echo "AIDL found: $AIDL"
+          chmod +x "$AIDL"
+
+      # 8. Build APK
       - name: Build Android APK
         run: |
           set -o pipefail
           buildozer -v android debug 2>&1 | tee build.log
 
+      # 9. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         if: success()
@@ -84,6 +145,7 @@ jobs:
           name: pychess-apk
           path: bin/*.apk
 
+      # 10. Upload logs
       - name: Upload build logs
         uses: actions/upload-artifact@v4
         if: always()
