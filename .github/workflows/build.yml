@@ -32,6 +32,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
+
           sudo apt-get install -y \
             git zip unzip wget \
             autoconf libtool pkg-config \
@@ -44,6 +45,7 @@ jobs:
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip
+
           pip install buildozer
           pip install "cython==0.29.36" virtualenv
 
@@ -79,47 +81,58 @@ jobs:
 
           cat buildozer.spec
 
-      # 7. Install Android SDK and AIDL
+      # 7. Install Android SDK and SDK Manager
       - name: Install Android SDK and AIDL
         run: |
           SDK="$HOME/.buildozer/android/platform/android-sdk"
 
           mkdir -p "$SDK"
 
-          echo "Installing Android SDK components..."
+          cd "$RUNNER_TEMP"
 
-          # Locate SDK manager
-          SDKMANAGER=$(find "$SDK" -name sdkmanager -type f | head -n 1)
+          echo "Downloading Android command line tools..."
 
-          if [ -z "$SDKMANAGER" ]; then
-            mkdir -p "$SDK/cmdline-tools"
+          wget -q \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+            -O commandlinetools.zip
 
-            cd "$RUNNER_TEMP"
+          mkdir -p "$SDK/cmdline-tools/latest"
 
-            wget -q \
-              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
-              -O commandlinetools.zip
+          unzip -q commandlinetools.zip -d "$RUNNER_TEMP/android-tools"
 
-            mkdir -p cmdline-tools
-            unzip -q commandlinetools.zip -d cmdline-tools
+          cp -r "$RUNNER_TEMP/android-tools/cmdline-tools/"* \
+            "$SDK/cmdline-tools/latest/"
 
-            mkdir -p "$SDK/cmdline-tools/latest"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
 
-            cp -r cmdline-tools/cmdline-tools/* \
-              "$SDK/cmdline-tools/latest/"
-
-            SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          fi
+          echo "Installing SDK licenses..."
 
           yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses || true
+
+          echo "Installing Android components..."
 
           "$SDKMANAGER" --sdk_root="$SDK" \
             "platform-tools" \
             "platforms;android-33" \
             "build-tools;34.0.0"
 
-          # Verify AIDL exists
-          echo "Searching for AIDL..."
+          # Create old SDK compatibility path
+          echo "Creating SDK compatibility path..."
+
+          mkdir -p "$SDK/tools/bin"
+
+          ln -sf "$SDKMANAGER" "$SDK/tools/bin/sdkmanager"
+
+          # Verify SDK Manager
+          if [ ! -f "$SDK/tools/bin/sdkmanager" ]; then
+            echo "ERROR: SDK Manager installation failed"
+            exit 1
+          fi
+
+          echo "SDK Manager installed successfully"
+
+          # Verify AIDL
+          echo "Checking AIDL..."
 
           AIDL=$(find "$SDK/build-tools" -name aidl -type f | head -n 1)
 
@@ -129,12 +142,19 @@ jobs:
           fi
 
           echo "AIDL found: $AIDL"
-          chmod +x "$AIDL"
 
-      # 8. Build APK
+          # Add SDK tools to PATH
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/tools/bin" >> "$GITHUB_PATH"
+          echo "$SDK/build-tools/34.0.0" >> "$GITHUB_PATH"
+
+          echo "Android SDK setup completed"
+
+      # 8. Build Android APK
       - name: Build Android APK
         run: |
           set -o pipefail
+
           buildozer -v android debug 2>&1 | tee build.log
 
       # 9. Upload APK
@@ -145,7 +165,7 @@ jobs:
           name: pychess-apk
           path: bin/*.apk
 
-      # 10. Upload logs
+      # 10. Upload build logs
       - name: Upload build logs
         uses: actions/upload-artifact@v4
         if: always()
